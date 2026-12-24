@@ -84,6 +84,63 @@ def test_impute_missing(golden):
     assert_matches(out.index.view("int64"), golden["impute_index"], "impute_missing index")
 
 
+def test_impute_missing_keeps_the_30hz_grid_on_the_second():
+    """The resampling grid must not drift.
+
+    The other imputation tests run at SLOW_FS = 1, where one second divides
+    exactly by the rate and nothing can slip.  At the 30 Hz the pipeline really
+    resamples to, ``pd.Timedelta(seconds=1) / 30`` truncates to 33333333 ns, a
+    third of a nanosecond short, and a freq-based date_range accumulates it: a
+    full day comes back one sample long, the second mark sits at
+    00:00:00.999999990, and by the end of the day the grid is 32 ms past where
+    it should be.  Multi-day recordings drift further, and since the imputation
+    groups by ``index.hour`` and ``index.minute`` the drifted samples fall into
+    the wrong minute.
+    """
+    fs = 30
+    n = 86400 * fs
+    index = pd.DatetimeIndex(
+        np.datetime64("2000-01-02T00:00:00", "ns")
+        + np.round(np.arange(n) * (1e9 / fs)).astype("int64").astype("timedelta64[ns]"))
+    frame = pd.DataFrame({"x": np.ones(n), "y": np.zeros(n), "z": np.zeros(n)},
+                         index=index)
+
+    out = pre.impute_missing(frame, target_fs=fs, max_gap_minutes=180.0)
+
+    assert len(out) == n
+    assert out.index[0] == pd.Timestamp("2000-01-02")
+    assert out.index[-1] == pd.Timestamp("2000-01-02 23:59:59.966666667")
+
+    seconds = out.index[::fs]
+    expected = pd.date_range(out.index[0], periods=len(seconds), freq="1s")
+    assert (seconds == expected).all()
+
+
+def test_full_day_grid_covers_whole_days_at_the_exact_rate():
+    grid = pre._full_day_grid(pd.Timestamp("2000-01-02 23:59:00"),
+                              pd.Timestamp("2000-01-04 00:00:30"), 30)
+
+    assert grid[0] == pd.Timestamp("2000-01-02")
+    assert len(grid) == 3 * 86400 * 30
+
+    # spacing is the exact rate to the nanosecond, so nothing accumulates
+    spacing = np.diff(grid.view("int64"))
+    assert spacing.min() == 33333333 and spacing.max() == 33333334
+    assert grid[-1] == pd.Timestamp("2000-01-04 23:59:59.966666667")
+
+
+def test_impute_missing_survives_copy_on_write():
+    """to_numpy() may hand back a read-only view; filling it in place raises.
+
+    copy-on-write is the default from pandas 3 and opt-in before it, so this
+    fails on the pinned pandas too once the option is set.
+    """
+    with pd.option_context("mode.copy_on_write", True):
+        out = pre.impute_missing(inputs.gappy_frame(), target_fs=SLOW_FS,
+                                 max_gap_minutes=180.0)
+    assert out["x"].notna().any()
+
+
 def test_keep_longest_valid_segment(golden):
     out = pre.keep_longest_valid_segment(inputs.segmented_frame())
     assert_matches(out.to_numpy(), golden["longest_values"], "keep_longest values")

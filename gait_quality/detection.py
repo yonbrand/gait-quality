@@ -28,6 +28,7 @@ from __future__ import annotations
 import logging
 
 import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
 import torch
 
 logger = logging.getLogger(__name__)
@@ -65,8 +66,10 @@ def make_windows(acc: np.ndarray, window_len: int, step_len: int) -> np.ndarray:
     n_windows = max(0, (len(acc) - window_len) // step_len + 1)
     if n_windows == 0:
         return np.empty((0, window_len, 3))
-    return np.stack([acc[i * step_len: i * step_len + window_len]
-                     for i in range(n_windows)])
+    # A strided view, not a copy: overlapping windows over a multi-day recording
+    # otherwise duplicate most of the signal (window_sec / step_sec times over).
+    windows = sliding_window_view(acc, window_len, axis=0)[::step_len]
+    return windows.transpose(0, 2, 1)
 
 
 def run_gait_detection(acc: np.ndarray, model, device, window_len: int, step_len: int,

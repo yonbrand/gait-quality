@@ -39,6 +39,23 @@ def test_windows_have_the_expected_shape_and_stride():
     np.testing.assert_array_equal(windows[1], acc[30:330])
 
 
+def test_windows_are_a_view_not_a_copy():
+    """Overlapping windows must not duplicate the signal.
+
+    At the shipped 10 s window / 1 s step every sample appears in 10 windows, so
+    materialising them costs ten times the recording -- about 9 GB of float64 for
+    a week at 30 Hz, before the batches are moved to the device.
+    """
+    rng = np.random.default_rng(0)
+    acc = rng.normal(size=(5000, 3))
+    windows = detection.make_windows(acc, WINDOW_LEN, STEP_LEN)
+
+    n = (len(acc) - WINDOW_LEN) // STEP_LEN + 1
+    expected = np.stack([acc[i * STEP_LEN: i * STEP_LEN + WINDOW_LEN] for i in range(n)])
+    np.testing.assert_array_equal(windows, expected)
+    assert windows.base is not None, "make_windows copied the signal"
+
+
 def test_recording_shorter_than_one_window_yields_none():
     assert len(detection.make_windows(np.zeros((100, 3)), WINDOW_LEN, STEP_LEN)) == 0
 

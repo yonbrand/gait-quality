@@ -46,6 +46,31 @@ def acc_to_dataframe(acc: np.ndarray, fs: float, start_time_str: str) -> pd.Data
     return pd.DataFrame(np.asarray(acc, dtype=float), index=index, columns=AXES)
 
 
+def _full_day_grid(first, last, target_fs: int) -> pd.DatetimeIndex:
+    """A sample grid at ``target_fs`` covering the whole days ``first``..``last``.
+
+    Built from a period count rather than a ``freq``, because 1/target_fs is not
+    a whole number of nanoseconds -- 33333333.33... ns at 30 Hz -- and
+    ``pd.Timedelta(seconds=1) / target_fs`` truncates it. ``date_range`` then
+    accumulates the lost fraction: at 30 Hz the very first second lands on
+    00:00:00.999999990, three days end at 23:59:59.997408 instead of
+    23:59:59.966666, and the grid carries one sample too many. On a
+    microsecond-resolution index the same truncation costs 0.33 us per sample
+    and the grid slips 0.86 s per day.
+
+    Rounding each offset from the exact rate instead keeps every whole second on
+    the second, however long the recording and whatever the index resolution.
+    """
+    start = pd.Timestamp(first).floor("D").as_unit("ns")
+    end = pd.Timestamp(last).ceil("D").as_unit("ns")
+    if end == start:
+        end = start + pd.Timedelta(days=1)
+    n_samples = int(round((end - start).total_seconds() * target_fs))
+    offsets = np.round(np.arange(n_samples, dtype=np.float64) * (1e9 / target_fs))
+    return pd.DatetimeIndex(
+        start.asm8 + offsets.astype("int64").astype("timedelta64[ns]"), name="time")
+
+
 def impute_missing(data: pd.DataFrame, target_fs: int = 30,
                    max_gap_minutes: float = 180.0) -> pd.DataFrame:
     """Fill short non-wear gaps by time-of-day matching; truncate at long ones.
@@ -55,9 +80,8 @@ def impute_missing(data: pd.DataFrame, target_fs: int = 30,
     left as NaN, and only the longest contiguous valid segment survives -- a week split by
     a two-day gap is better analysed as its longer half than as a splice of both.
     """
-    step = pd.Timedelta(seconds=1) / target_fs
-    full_range = pd.date_range(data.index[0].floor("D"), data.index[-1].ceil("D"),
-                               freq=step, inclusive="left", name="time")
+    full_range = _full_day_grid(data.index[0], data.index[-1], target_fs)
+    data = data.set_axis(data.index.as_unit("ns"))
     data = data.reindex(full_range, method="nearest",
                         tolerance=pd.Timedelta("1m"), limit=1)
 
@@ -75,7 +99,10 @@ def impute_missing(data: pd.DataFrame, target_fs: int = 30,
         # transform() passes each column as a Series, then the whole frame; only the
         # Series pass needs handling, and returning None for the frame pass is fine.
         if isinstance(subframe, pd.Series):
-            values = subframe.to_numpy()
+            # to_numpy() can hand back a read-only view of the block (it does under
+            # copy-on-write, the default from pandas 3), and the fill below writes
+            # into it, so ask for a writeable copy explicitly.
+            values = np.array(subframe.to_numpy(), dtype=float, copy=True)
             nan = np.isnan(values)
             if 0 < nan.sum() < len(values):
                 values[nan] = np.nanmean(values)
