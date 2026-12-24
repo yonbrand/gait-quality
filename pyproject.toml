@@ -21,6 +21,18 @@ requires-python = ">=3.10"
 
 [tool.setuptools]
 packages = ["gait_quality", "gait_quality.io", "pipelines"]
+# gait_quality imports these three as top-level modules: weights.py imports
+# models (which imports seeding) and quality.py imports regularity. Without
+# them an installed copy raises ModuleNotFoundError: No module named 'models'
+# on the first build_model call, even though an editable install or a run from
+# the repo root works.
+py-modules = ["models", "regularity", "seeding"]
+
+[tool.setuptools.package-data]
+# gait_quality/config.py resolves DEFAULT_CONFIG relative to its own parent, so
+# the yaml has to be installed next to the pipelines package rather than left
+# behind in the source tree.
+pipelines = ["*.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

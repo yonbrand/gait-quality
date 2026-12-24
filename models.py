@@ -3,6 +3,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from seeding import set_seed
+
 
 '''
 # ResNet-18 architecture sourced from: https://github.com/OxWearables/ssl-wearables
@@ -697,8 +699,6 @@ class ElderNet(nn.Module):
 
 
 def weight_init(self, mode="fan_out", nonlinearity="relu"):
-    # Import set_seed here to avoid circular import with utils.py
-    from utils import set_seed
     set_seed()
     for m in self.modules():
 
