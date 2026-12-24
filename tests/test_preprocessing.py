@@ -176,7 +176,8 @@ def test_live_differential_against_the_reference():
     frame = inputs.gappy_frame()
     ours = pre.impute_missing(frame.copy(), target_fs=SLOW_FS, max_gap_minutes=180.0)
     theirs = ref._impute_missing(frame.copy(), target_fs=SLOW_FS, max_gap_minutes=180.0)
-    pd.testing.assert_frame_equal(ours, theirs)
+    # The grid is built from exact offsets, so unlike the reference it has no index.freq.
+    pd.testing.assert_frame_equal(ours, theirs, check_freq=False)
 
     np.testing.assert_array_equal(
         pre.compute_enmo(inputs.acc_input()), ref.compute_enmo(inputs.acc_input()))
