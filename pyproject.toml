@@ -6,18 +6,56 @@ build-backend = "setuptools.build_meta"
 name = "gait-quality"
 version = "0.1.0"
 description = "ElderNet gait quality estimation from wrist-worn accelerometer data"
+readme = "README.md"
 requires-python = ">=3.10"
+authors = [{ name = "Yonatan Brand" }]
+license = { file = "LICENSE.md" }
+classifiers = [
+    # NOT an OSI licence: the Oxford Academic Use Licence permits academic,
+    # non-commercial research only. See LICENSE.md.
+    "License :: Other/Proprietary License",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Medical Science Apps.",
+    "Programming Language :: Python :: 3",
+]
 
-# Dependencies are deliberately NOT declared here.
+# What `import gait_quality` and a prediction run need, with lower bounds only.
 #
-# The pinned scientific stack lives in requirements.txt and environment.yml. Declaring it
-# again would make `pip install -e .` try to resolve torch, numpy and scipy inside an
-# environment that already has working, version-matched copies of them -- an easy way to
-# break a CUDA-enabled install. This project table exists only so that `gait_quality.*`
-# and `pipelines.*` are importable; install the dependencies the documented way:
+# The pinned scientific stack still lives in requirements.txt and environment.yml, and is
+# still how a training environment should be built. Pinning again here would make
+# `pip install -e .` re-resolve torch, numpy and scipy inside an environment that already
+# has working, version-matched copies of them -- an easy way to break a CUDA-enabled
+# install -- so the documented route is unchanged and still works:
 #
 #     pip install -r requirements.txt          (or)  conda env create -f environment.yml
 #     pip install -e . --no-deps
+#
+# What these buy is the other direction: an install that is not editable, into an
+# environment that was not built from requirements.txt, now pulls what it needs.
+dependencies = [
+    # torch's last Intel-macOS wheel is 2.2.x, built against NumPy 1.x. Left
+    # unbounded, pip pairs it with NumPy 2 there and torch loses its NumPy
+    # bridge: the import still succeeds, then torch.from_numpy() raises
+    # "Numpy is not available" and nothing can be run. Every other platform
+    # gets a torch built for NumPy 2, so the bound is scoped to that one.
+    "numpy; platform_system != 'Darwin' or platform_machine != 'x86_64'",
+    "numpy<2; platform_system == 'Darwin' and platform_machine == 'x86_64'",
+    "pandas",
+    "scipy",
+    "torch",
+    "pyyaml",
+    # preprocess() calls calibrate_gravity() and resample() for every input, not
+    # only for device files, so this is not optional.
+    "actipy",
+]
+
+[project.optional-dependencies]
+# Only reached by _loadmat() for MATLAB v7.3 (HDF5) files; v5 goes via scipy.
+mat = ["mat73"]
+
+[project.urls]
+Homepage = "https://github.com/yonbrand/gait-quality"
+Issues = "https://github.com/yonbrand/gait-quality/issues"
 
 [tool.setuptools]
 packages = ["gait_quality", "gait_quality.io", "pipelines"]
